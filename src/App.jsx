@@ -326,6 +326,143 @@ function exportReportToExcel({ title, subtitle, schoolData, rows, weights }) {
 }
 
 /**
+ * Mengekspor tabel Leger Nilai (Semua Anak & Semua Mapel) beserta baris statistik bawah ke Excel (.xls)
+ */
+function exportLegerToExcel({ title, subtitle, schoolData, legerSubjects, legerRows, footerStats, weights }) {
+  const safeName = title.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const totalCols = 9 + legerSubjects.length;
+
+  const htmlTable = `
+    <html xmlns:o="urn:schemas-microsoft-com:office:office"
+          xmlns:x="urn:schemas-microsoft-com:office:excel"
+          xmlns="http://www.w3.org/TR/REC-html40">
+    <head><meta charset="utf-8" /></head>
+    <body>
+      <table>
+        <tr><td colspan="${totalCols}" style="font-weight:bold;font-size:14pt;">${schoolData.namaPemda}</td></tr>
+        <tr><td colspan="${totalCols}" style="font-weight:bold;font-size:13pt;">${schoolData.namaDinas}</td></tr>
+        <tr><td colspan="${totalCols}" style="font-weight:bold;font-size:15pt;">${schoolData.namaSekolah}</td></tr>
+        <tr><td colspan="${totalCols}">${schoolData.alamat} | NPSN: ${schoolData.npsn}</td></tr>
+        <tr><td colspan="${totalCols}"></td></tr>
+        <tr><td colspan="${totalCols}" style="font-weight:bold;font-size:12pt;">${title}</td></tr>
+        <tr><td colspan="${totalCols}">${subtitle}</td></tr>
+        <tr><td colspan="${totalCols}">Bobot Penilaian: Rata PH (${weights.bobotPh}%) | PTS (${weights.bobotPts}%) | PSAS (${weights.bobotPsas}%)</td></tr>
+        <tr><td colspan="${totalCols}"></td></tr>
+      </table>
+      <table border="1" cellspacing="0" cellpadding="4">
+        <thead>
+          <tr style="background-color:#1e293b;color:#ffffff;font-weight:bold;">
+            <th>No</th>
+            <th>NIS</th>
+            <th>NISN</th>
+            <th>Nama Murid</th>
+            <th>L/P</th>
+            ${legerSubjects
+              .map(
+                (s) =>
+                  `<th>${s.namaMapel} (${s.kodeMapel})<br/><span style="font-size:9pt;">KKTP: ${s.kktp}</span></th>`
+              )
+              .join('')}
+            <th>Jumlah</th>
+            <th>Rata-Rata</th>
+            <th>Peringkat</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${legerRows
+            .map(
+              (r, idx) => `
+            <tr>
+              <td>${idx + 1}</td>
+              <td>${r.nis}</td>
+              <td>${r.nisn}</td>
+              <td>${r.namaSiswa}</td>
+              <td>${r.lp}</td>
+              ${legerSubjects
+                .map((s) => {
+                  const val = r.scoresBySubject[s.id];
+                  return `<td style="text-align:center;">${val !== null && val !== undefined ? val : '-'}</td>`;
+                })
+                .join('')}
+              <td style="text-align:center;font-weight:bold;">${r.jumlahNilai ?? '-'}</td>
+              <td style="text-align:center;font-weight:bold;">${r.rataRata ?? '-'}</td>
+              <td style="text-align:center;font-weight:bold;">${r.peringkat ?? '-'}</td>
+              <td>${r.keterangan}</td>
+            </tr>
+          `
+            )
+            .join('')}
+          <tr style="background-color:#f1f5f9;font-weight:bold;">
+            <td colspan="5">Rata-Rata Nilai</td>
+            ${legerSubjects
+              .map(
+                (s) =>
+                  `<td style="text-align:center;">${footerStats.avgBySubject[s.id] ?? '-'}</td>`
+              )
+              .join('')}
+            <td style="text-align:center;">${footerStats.avgJumlah ?? '-'}</td>
+            <td style="text-align:center;">${footerStats.avgOverall ?? '-'}</td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr style="background-color:#f8fafc;font-weight:bold;">
+            <td colspan="5">Nilai Tertinggi</td>
+            ${legerSubjects
+              .map(
+                (s) =>
+                  `<td style="text-align:center;">${footerStats.maxBySubject[s.id] ?? '-'}</td>`
+              )
+              .join('')}
+            <td style="text-align:center;">${footerStats.maxJumlah ?? '-'}</td>
+            <td style="text-align:center;">${footerStats.maxOverall ?? '-'}</td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr style="background-color:#f8fafc;font-weight:bold;">
+            <td colspan="5">Nilai Terendah</td>
+            ${legerSubjects
+              .map(
+                (s) =>
+                  `<td style="text-align:center;">${footerStats.minBySubject[s.id] ?? '-'}</td>`
+              )
+              .join('')}
+            <td style="text-align:center;">${footerStats.minJumlah ?? '-'}</td>
+            <td style="text-align:center;">${footerStats.minOverall ?? '-'}</td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr style="background-color:#ecfdf5;font-weight:bold;">
+            <td colspan="5">Ketuntasan</td>
+            ${legerSubjects
+              .map(
+                (s) =>
+                  `<td style="text-align:center;">${footerStats.ketuntasanBySubject[s.id] ?? '-'}</td>`
+              )
+              .join('')}
+            <td></td>
+            <td style="text-align:center;">${footerStats.ketuntasanOverall ?? '-'}</td>
+            <td></td>
+            <td></td>
+          </tr>
+        </tbody>
+      </table>
+    </body>
+    </html>
+  `;
+
+  const blob = new Blob([htmlTable], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeName}.xls`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
  * Mengurutkan daftar murid berdasarkan nama secara alfabetis (A-Z)
  */
 function sortStudentsAZ(list = []) {
@@ -855,6 +992,53 @@ function SiolaniMain() {
         console.warn(`Gagal batch write ke Firestore (${colName}), beralih ke lokal:`, err);
         setFirestoreBlocked(true);
       }
+    }
+  };
+
+  const applyLocalDelete = (colName, targetId) => {
+    const filterFn = (prev) => prev.filter((x) => x.id !== targetId);
+    if (colName === 'students') {
+      setStudents((p) => {
+        const n = filterFn(p);
+        syncLocalState({ students: n });
+        return n;
+      });
+    } else if (colName === 'classes') {
+      setClasses((p) => {
+        const n = filterFn(p);
+        syncLocalState({ classes: n });
+        return n;
+      });
+    } else if (colName === 'subjects') {
+      setSubjects((p) => {
+        const n = filterFn(p);
+        syncLocalState({ subjects: n });
+        return n;
+      });
+    } else if (colName === 'accounts') {
+      setAccounts((p) => {
+        const n = filterFn(p);
+        syncLocalState({ accounts: n });
+        return n;
+      });
+    } else if (colName === 'studentMappings') {
+      setStudentMappings((p) => {
+        const n = filterFn(p);
+        syncLocalState({ studentMappings: n });
+        return n;
+      });
+    } else if (colName === 'subjectMappings') {
+      setSubjectMappings((p) => {
+        const n = filterFn(p);
+        syncLocalState({ subjectMappings: n });
+        return n;
+      });
+    } else if (colName === 'grades') {
+      setGrades((p) => {
+        const n = filterFn(p);
+        syncLocalState({ grades: n });
+        return n;
+      });
     }
   };
 
@@ -3730,11 +3914,12 @@ function RecapAndAnalysisModule({
   grades,
   showToast
 }) {
-  // Mode rekap sesuai flowchart Guru: 'by_subject' (Mata Pelajaran) atau 'by_student' (Nama Murid)
-  const [recapMode, setRecapMode] = useState('by_subject');
+  // Mode rekap: 'leger' (Semua Anak & Semua Mapel), 'by_subject' (Mata Pelajaran), atau 'by_student' (Nama Murid)
+  const [recapMode, setRecapMode] = useState('leger');
   const [filterClassId, setFilterClassId] = useState('ALL');
   const [filterSubjectId, setFilterSubjectId] = useState('ALL');
   const [filterStudentId, setFilterStudentId] = useState('ALL');
+  const [legerSortBy, setLegerSortBy] = useState('name_az');
 
   const currentWeights = {
     bobotPh: schoolData?.bobotPh ?? 50,
@@ -3742,20 +3927,33 @@ function RecapAndAnalysisModule({
     bobotPsas: schoolData?.bobotPsas ?? 25
   };
 
-  // Mapping yang relevan sesuai role (Guru hanya mapel/kelasnya, KS melihat semua)
+  // Semua mapping tahun pelajaran aktif (untuk leger lintas semua mapel di kelas)
+  const allYearMappings = useMemo(
+    () => subjectMappings.filter((m) => m.tahunPelajaran === selectedTahun),
+    [subjectMappings, selectedTahun]
+  );
+
+  // Mapping yang relevan sesuai role (Guru hanya mapel/kelasnya untuk filter per-mapel, KS melihat semua)
   const scopedMappings = useMemo(() => {
-    const yearMaps = subjectMappings.filter((m) => m.tahunPelajaran === selectedTahun);
     if (mode === 'teacher') {
-      const own = yearMaps.filter((m) => m.teacherId === currentUser.id);
-      return own.length > 0 ? own : yearMaps;
+      const own = allYearMappings.filter((m) => m.teacherId === currentUser.id);
+      return own.length > 0 ? own : allYearMappings;
     }
-    return yearMaps;
-  }, [subjectMappings, selectedTahun, mode, currentUser]);
+    return allYearMappings;
+  }, [allYearMappings, mode, currentUser]);
 
   const availableClasses = useMemo(() => {
     const ids = new Set(scopedMappings.map((m) => m.classId));
-    return classes.filter((c) => ids.has(c.id));
+    const matched = classes.filter((c) => ids.has(c.id));
+    return matched.length > 0 ? matched : classes;
   }, [scopedMappings, classes]);
+
+  // Saat mode Leger aktif, otomatis pilih kelas pertama agar tabel leger per rombel langsung rapi
+  useEffect(() => {
+    if (recapMode === 'leger' && filterClassId === 'ALL' && availableClasses.length > 0) {
+      setFilterClassId(availableClasses[0].id);
+    }
+  }, [recapMode, filterClassId, availableClasses]);
 
   const availableSubjects = useMemo(() => {
     const filteredMaps =
@@ -3794,7 +3992,13 @@ function RecapAndAnalysisModule({
 
   const handleRecapModeChange = (nextMode) => {
     setRecapMode(nextMode);
-    if (nextMode === 'by_student') {
+    if (nextMode === 'leger') {
+      setFilterSubjectId('ALL');
+      setFilterStudentId('ALL');
+      if (filterClassId === 'ALL' && availableClasses.length > 0) {
+        setFilterClassId(availableClasses[0].id);
+      }
+    } else if (nextMode === 'by_student') {
       setFilterSubjectId('ALL');
       if (filterStudentId === 'ALL' && availableStudents.length > 0) {
         setFilterStudentId(availableStudents[0].id);
@@ -3804,7 +4008,241 @@ function RecapAndAnalysisModule({
     }
   };
 
-  // Susun baris rekap lengkap
+  // ==========================================================================
+  // KALKULASI DATA LEGER (SEMUA ANAK & SEMUA MAPEL TERDAFTAR)
+  // ==========================================================================
+  const legerData = useMemo(() => {
+    // Daftar seluruh mata pelajaran yang terdaftar beserta KKTP untuk kelas terpilih
+    const legerSubjects = subjects.map((sub) => {
+      const mapObj =
+        filterClassId !== 'ALL'
+          ? allYearMappings.find((m) => m.classId === filterClassId && m.subjectId === sub.id)
+          : allYearMappings.find((m) => m.subjectId === sub.id);
+      return {
+        ...sub,
+        kktp: Number(mapObj?.kktp ?? 75)
+      };
+    });
+
+    // Daftar murid pada kelas terpilih (atau seluruh kelas yang diampu jika ALL)
+    const targetClassIds =
+      filterClassId === 'ALL'
+        ? new Set(availableClasses.map((c) => c.id))
+        : new Set([filterClassId]);
+
+    const mappedEntries = studentMappings.filter(
+      (sm) => sm.tahunPelajaran === selectedTahun && targetClassIds.has(sm.classId)
+    );
+
+    const uniqueStudentsMap = new Map();
+    mappedEntries.forEach((sm) => {
+      const std = students.find((s) => s.id === sm.studentId);
+      if (std && !uniqueStudentsMap.has(std.id)) {
+        uniqueStudentsMap.set(std.id, { student: std, classId: sm.classId });
+      }
+    });
+
+    const sortedStudentEntries = Array.from(uniqueStudentsMap.values()).sort((a, b) =>
+      (a.student?.nama || '').localeCompare(b.student?.nama || '', 'id', {
+        sensitivity: 'base'
+      })
+    );
+
+    const rawRows = sortedStudentEntries.map(({ student: std, classId }) => {
+      const cls = classes.find((c) => c.id === classId);
+      const scoresBySubject = {};
+      let sumScore = 0;
+      let countScored = 0;
+      let tuntasSubCount = 0;
+      let belumSubCount = 0;
+
+      legerSubjects.forEach((sub) => {
+        const mapForClass = allYearMappings.find(
+          (m) => m.classId === classId && m.subjectId === sub.id
+        );
+        const kktpVal = Number(mapForClass?.kktp ?? sub.kktp ?? 75);
+
+        const grd = grades.find(
+          (g) =>
+            g.tahunPelajaran === selectedTahun &&
+            g.classId === classId &&
+            g.subjectId === sub.id &&
+            g.studentId === std.id
+        );
+
+        const metrics = grd ? calculateGradeMetrics(grd, currentWeights) : { nilaiAkhir: null };
+        const val = metrics.nilaiAkhir;
+        scoresBySubject[sub.id] = val;
+
+        if (val !== null) {
+          sumScore += val;
+          countScored += 1;
+          if (val >= kktpVal) {
+            tuntasSubCount += 1;
+          } else {
+            belumSubCount += 1;
+          }
+        }
+      });
+
+      const jumlahNilai = countScored > 0 ? Number(sumScore.toFixed(2)) : null;
+      const rataRata = countScored > 0 ? Number((sumScore / countScored).toFixed(2)) : null;
+
+      let keterangan = 'Belum Dinilai';
+      if (countScored > 0) {
+        keterangan =
+          belumSubCount === 0
+            ? 'Tuntas Semua Mapel'
+            : `Belum Tuntas (${belumSubCount} Mapel)`;
+      }
+
+      return {
+        studentId: std.id,
+        nis: std.nis || '-',
+        nisn: std.nisn || '-',
+        namaSiswa: std.nama,
+        lp: std.lp || '-',
+        namaKelas: cls?.namaKelas || '-',
+        scoresBySubject,
+        jumlahNilai,
+        rataRata,
+        peringkat: null,
+        keterangan,
+        isAllTuntas: countScored > 0 && belumSubCount === 0,
+        hasAnyScore: countScored > 0
+      };
+    });
+
+    // Hitung Peringkat berdasarkan Rata-Rata Nilai (dan Jumlah Nilai jika seri)
+    const rankedPool = rawRows
+      .filter((r) => r.rataRata !== null)
+      .sort((a, b) => {
+        if (b.rataRata !== a.rataRata) return b.rataRata - a.rataRata;
+        return (b.jumlahNilai || 0) - (a.jumlahNilai || 0);
+      });
+
+    const rankMap = new Map();
+    rankedPool.forEach((item, idx) => {
+      if (idx > 0) {
+        const prev = rankedPool[idx - 1];
+        if (prev.rataRata === item.rataRata && prev.jumlahNilai === item.jumlahNilai) {
+          rankMap.set(item.studentId, rankMap.get(prev.studentId));
+          return;
+        }
+      }
+      rankMap.set(item.studentId, idx + 1);
+    });
+
+    const rowsWithRank = rawRows.map((r) => ({
+      ...r,
+      peringkat: rankMap.get(r.studentId) ?? null
+    }));
+
+    const finalRows =
+      legerSortBy === 'rank'
+        ? [...rowsWithRank].sort((a, b) => {
+            if (a.peringkat === null && b.peringkat === null) return 0;
+            if (a.peringkat === null) return 1;
+            if (b.peringkat === null) return -1;
+            return a.peringkat - b.peringkat;
+          })
+        : rowsWithRank;
+
+    // Hitung 4 Baris Ringkasan Bawah: Rata-Rata, Nilai Tertinggi, Nilai Terendah, Ketuntasan
+    const avgBySubject = {};
+    const maxBySubject = {};
+    const minBySubject = {};
+    const ketuntasanBySubject = {};
+
+    legerSubjects.forEach((sub) => {
+      const validScores = rowsWithRank
+        .map((r) => r.scoresBySubject[sub.id])
+        .filter((v) => v !== null && v !== undefined);
+
+      if (validScores.length > 0) {
+        const sum = validScores.reduce((acc, v) => acc + v, 0);
+        avgBySubject[sub.id] = Number((sum / validScores.length).toFixed(2));
+        maxBySubject[sub.id] = Math.max(...validScores);
+        minBySubject[sub.id] = Math.min(...validScores);
+        const tuntasCount = validScores.filter((v) => v >= sub.kktp).length;
+        const pct = Math.round((tuntasCount / validScores.length) * 100);
+        ketuntasanBySubject[sub.id] = `${tuntasCount}/${validScores.length} (${pct}%)`;
+      } else {
+        avgBySubject[sub.id] = '-';
+        maxBySubject[sub.id] = '-';
+        minBySubject[sub.id] = '-';
+        ketuntasanBySubject[sub.id] = '-';
+      }
+    });
+
+    const validOveralls = rowsWithRank
+      .map((r) => r.rataRata)
+      .filter((v) => v !== null && v !== undefined);
+    const validJumlahs = rowsWithRank
+      .map((r) => r.jumlahNilai)
+      .filter((v) => v !== null && v !== undefined);
+
+    const avgOverall =
+      validOveralls.length > 0
+        ? Number((validOveralls.reduce((a, b) => a + b, 0) / validOveralls.length).toFixed(2))
+        : '-';
+    const maxOverall = validOveralls.length > 0 ? Math.max(...validOveralls) : '-';
+    const minOverall = validOveralls.length > 0 ? Math.min(...validOveralls) : '-';
+
+    const avgJumlah =
+      validJumlahs.length > 0
+        ? Number((validJumlahs.reduce((a, b) => a + b, 0) / validJumlahs.length).toFixed(2))
+        : '-';
+    const maxJumlah = validJumlahs.length > 0 ? Math.max(...validJumlahs) : '-';
+    const minJumlah = validJumlahs.length > 0 ? Math.min(...validJumlahs) : '-';
+
+    const scoredStudentsCount = rowsWithRank.filter((r) => r.hasAnyScore).length;
+    const allTuntasStudentsCount = rowsWithRank.filter((r) => r.isAllTuntas).length;
+    const ketuntasanOverall =
+      scoredStudentsCount > 0
+        ? `${allTuntasStudentsCount}/${scoredStudentsCount} (${Math.round(
+            (allTuntasStudentsCount / scoredStudentsCount) * 100
+          )}%)`
+        : '-';
+
+    return {
+      legerSubjects,
+      rows: finalRows,
+      footerStats: {
+        avgBySubject,
+        maxBySubject,
+        minBySubject,
+        ketuntasanBySubject,
+        avgOverall,
+        maxOverall,
+        minOverall,
+        avgJumlah,
+        maxJumlah,
+        minJumlah,
+        ketuntasanOverall,
+        scoredStudentsCount,
+        allTuntasStudentsCount,
+        overallTuntasPct:
+          scoredStudentsCount > 0
+            ? Math.round((allTuntasStudentsCount / scoredStudentsCount) * 100)
+            : 0
+      }
+    };
+  }, [
+    subjects,
+    filterClassId,
+    allYearMappings,
+    availableClasses,
+    studentMappings,
+    selectedTahun,
+    students,
+    classes,
+    grades,
+    currentWeights,
+    legerSortBy
+  ]);
+
+  // Susun baris rekap rincian (untuk mode by_subject / by_student)
   const reportRows = useMemo(() => {
     const activeMaps = scopedMappings.filter((m) => {
       if (filterClassId !== 'ALL' && m.classId !== filterClassId) return false;
@@ -3897,8 +4335,21 @@ function RecapAndAnalysisModule({
     currentWeights
   ]);
 
-  // Statistik Analisis
+  // Statistik Analisis (menyesuaikan mode Leger maupun mode Rincian)
   const analytics = useMemo(() => {
+    if (recapMode === 'leger') {
+      const f = legerData.footerStats;
+      return {
+        total: f.scoredStudentsCount,
+        avg: f.avgOverall === '-' ? 0 : f.avgOverall,
+        max: f.maxOverall === '-' ? 0 : f.maxOverall,
+        min: f.minOverall === '-' ? 0 : f.minOverall,
+        tuntasCount: f.allTuntasStudentsCount,
+        belumCount: Math.max(0, f.scoredStudentsCount - f.allTuntasStudentsCount),
+        tuntasPct: f.overallTuntasPct
+      };
+    }
+
     const scored = reportRows.filter((r) => r.nilaiAkhir !== null);
     const total = scored.length;
     const sum = scored.reduce((acc, r) => acc + r.nilaiAkhir, 0);
@@ -3910,7 +4361,7 @@ function RecapAndAnalysisModule({
     const tuntasPct = total > 0 ? Math.round((tuntasCount / total) * 100) : 0;
 
     return { total, avg, max, min, tuntasCount, belumCount, tuntasPct };
-  }, [reportRows]);
+  }, [recapMode, legerData, reportRows]);
 
   const selectedClassName =
     filterClassId === 'ALL'
@@ -3931,6 +4382,24 @@ function RecapAndAnalysisModule({
   };
 
   const handleExportExcel = () => {
+    if (recapMode === 'leger') {
+      if (legerData.rows.length === 0) {
+        showToast('Tidak ada data murid pada kelas terpilih untuk diekspor.', 'error');
+        return;
+      }
+      exportLegerToExcel({
+        title: `LEGER NILAI SEMUA MAPEL - ${selectedClassName.toUpperCase()}`,
+        subtitle: `Tahun Pelajaran: ${selectedTahun} | Kelas: ${selectedClassName}`,
+        schoolData,
+        legerSubjects: legerData.legerSubjects,
+        legerRows: legerData.rows,
+        footerStats: legerData.footerStats,
+        weights: currentWeights
+      });
+      showToast('File Excel Leger Nilai berhasil diunduh!');
+      return;
+    }
+
     if (reportRows.length === 0) {
       showToast('Tidak ada data untuk diekspor.', 'error');
       return;
@@ -3961,12 +4430,12 @@ function RecapAndAnalysisModule({
           <div>
             <h2 className="text-lg font-bold text-slate-900">
               {mode === 'ks'
-                ? 'Rekap & Analisis Semua Mata Pelajaran dan Kelas (Kepala Sekolah)'
-                : 'Rekap & Analisis Nilai Akhir'}
+                ? 'Rekap, Leger & Analisis Semua Mata Pelajaran dan Kelas (Kepala Sekolah)'
+                : 'Rekap, Leger & Analisis Nilai Akhir'}
             </h2>
             <p className="text-xs text-slate-500">
-              Filter laporan berdasarkan mata pelajaran atau nama murid, cetak laporan resmi,
-              atau ekspor ke Excel.
+              Pilih mode Leger (Semua Anak & Semua Mapel), per Mata Pelajaran, atau per Nama
+              Murid, cetak laporan resmi, atau ekspor ke Excel.
             </p>
           </div>
 
@@ -3977,7 +4446,7 @@ function RecapAndAnalysisModule({
               className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5"
             >
               <Printer size={15} />
-              <span>Cetak Laporan Nilai</span>
+              <span>{recapMode === 'leger' ? 'Cetak Leger Nilai' : 'Cetak Laporan Nilai'}</span>
             </button>
             <button
               type="button"
@@ -3985,7 +4454,9 @@ function RecapAndAnalysisModule({
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5"
             >
               <FileSpreadsheet size={15} />
-              <span>Ekspor Nilai Akhir EXCEL</span>
+              <span>
+                {recapMode === 'leger' ? 'Ekspor Leger EXCEL' : 'Ekspor Nilai Akhir EXCEL'}
+              </span>
             </button>
           </div>
         </div>
@@ -3993,13 +4464,14 @@ function RecapAndAnalysisModule({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Filter Rekap Berdasarkan
+              Jenis Tampilan Rekap
             </label>
             <select
               value={recapMode}
               onChange={(e) => handleRecapModeChange(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
             >
+              <option value="leger">Leger Nilai (Semua Anak & Semua Mapel)</option>
               <option value="by_subject">Berdasarkan Mata Pelajaran</option>
               <option value="by_student">Berdasarkan Nama Murid</option>
             </select>
@@ -4023,7 +4495,21 @@ function RecapAndAnalysisModule({
             </select>
           </div>
 
-          {recapMode === 'by_subject' ? (
+          {recapMode === 'leger' ? (
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Urutan Baris Siswa
+              </label>
+              <select
+                value={legerSortBy}
+                onChange={(e) => setLegerSortBy(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+              >
+                <option value="name_az">Urut Abjad Nama (A–Z)</option>
+                <option value="rank">Urut Peringkat Tertinggi (1–N)</option>
+              </select>
+            </div>
+          ) : recapMode === 'by_subject' ? (
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
                 Filter Mata Pelajaran
@@ -4066,15 +4552,21 @@ function RecapAndAnalysisModule({
       {/* Kartu Ringkasan Analisis */}
       <div className="no-print grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs text-slate-500 font-medium">Rata-Rata Nilai Akhir</div>
+          <div className="text-xs text-slate-500 font-medium">
+            {recapMode === 'leger' ? 'Rata-Rata Nilai Kelas' : 'Rata-Rata Nilai Akhir'}
+          </div>
           <div className="text-2xl font-extrabold text-indigo-600 mt-1">{analytics.avg}</div>
           <div className="text-[11px] text-slate-400 mt-1">
-            Dari {analytics.total} entri nilai
+            {recapMode === 'leger'
+              ? `Dari ${analytics.total} murid bernilai`
+              : `Dari ${analytics.total} entri nilai`}
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs text-slate-500 font-medium">Ketuntasan KKTP</div>
+          <div className="text-xs text-slate-500 font-medium">
+            {recapMode === 'leger' ? 'Ketuntasan Semua Mapel' : 'Ketuntasan KKTP'}
+          </div>
           <div className="text-2xl font-extrabold text-emerald-600 mt-1">
             {analytics.tuntasPct}%
           </div>
@@ -4147,18 +4639,23 @@ function RecapAndAnalysisModule({
         {/* Judul Laporan */}
         <div className="text-center space-y-1">
           <h3 className="text-base font-extrabold uppercase text-slate-900">
-            LAPORAN REKAPITULASI DAN ANALISIS NILAI AKHIR
+            {recapMode === 'leger'
+              ? 'LEGER REKAPITULASI NILAI AKHIR SEMUA MATA PELAJARAN'
+              : 'LAPORAN REKAPITULASI DAN ANALISIS NILAI AKHIR'}
           </h3>
           <p className="text-xs text-slate-600">
             Tahun Pelajaran: <strong>{selectedTahun}</strong> • Kelas:{' '}
-            <strong>{selectedClassName}</strong> •{' '}
-            {recapMode === 'by_student' ? (
+            <strong>{selectedClassName}</strong>
+            {recapMode === 'by_student' && (
               <>
-                Nama Murid: <strong>{selectedStudentName}</strong>
+                {' '}
+                • Nama Murid: <strong>{selectedStudentName}</strong>
               </>
-            ) : (
+            )}
+            {recapMode === 'by_subject' && (
               <>
-                Mata Pelajaran: <strong>{selectedSubjectName}</strong>
+                {' '}
+                • Mata Pelajaran: <strong>{selectedSubjectName}</strong>
               </>
             )}
           </p>
@@ -4168,7 +4665,7 @@ function RecapAndAnalysisModule({
           </p>
         </div>
 
-        {/* Kartu Identitas Murid (Tampil bila memfilter 1 murid tertentu) */}
+        {/* Kartu Identitas Murid (Tampil bila memfilter 1 murid tertentu pada mode per murid) */}
         {recapMode === 'by_student' && selectedStudentObj && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50 border border-slate-300 rounded-xl p-3 text-xs">
             <div>
@@ -4194,67 +4691,264 @@ function RecapAndAnalysisModule({
           </div>
         )}
 
-        {/* Tabel Rekap */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse border border-slate-300 text-xs">
-            <thead>
-              <tr className="bg-slate-100 text-slate-900 font-bold">
-                <th className="border border-slate-300 py-2 px-2 text-center">No</th>
-                <th className="border border-slate-300 py-2 px-2">NIS</th>
-                <th className="border border-slate-300 py-2 px-2.5">Nama Murid</th>
-                <th className="border border-slate-300 py-2 px-2">Kelas</th>
-                <th className="border border-slate-300 py-2 px-2">Mata Pelajaran</th>
-                <th className="border border-slate-300 py-2 px-2 text-center">KKTP</th>
-                <th className="border border-slate-300 py-2 px-2 text-center">Rata PH</th>
-                <th className="border border-slate-300 py-2 px-2 text-center">PTS</th>
-                <th className="border border-slate-300 py-2 px-2 text-center">PSAS</th>
-                <th className="border border-slate-300 py-2 px-2 text-center bg-slate-200">
-                  Nilai Akhir
-                </th>
-                <th className="border border-slate-300 py-2 px-2 text-center">Keterangan</th>
-              </tr>
-            </thead>
-            <tbody>
-              {reportRows.map((r, idx) => (
-                <tr key={r.key}>
-                  <td className="border border-slate-300 py-1.5 px-2 text-center">{idx + 1}</td>
-                  <td className="border border-slate-300 py-1.5 px-2">{r.nis}</td>
-                  <td className="border border-slate-300 py-1.5 px-2.5 font-semibold">
-                    {r.namaSiswa}
-                  </td>
-                  <td className="border border-slate-300 py-1.5 px-2">{r.namaKelas}</td>
-                  <td className="border border-slate-300 py-1.5 px-2">{r.namaMapel}</td>
-                  <td className="border border-slate-300 py-1.5 px-2 text-center">{r.kktp}</td>
-                  <td className="border border-slate-300 py-1.5 px-2 text-center">
-                    {r.rataPh ?? '-'}
-                  </td>
-                  <td className="border border-slate-300 py-1.5 px-2 text-center">
-                    {r.pts ?? '-'}
-                  </td>
-                  <td className="border border-slate-300 py-1.5 px-2 text-center">
-                    {r.psas ?? '-'}
-                  </td>
-                  <td className="border border-slate-300 py-1.5 px-2 text-center font-extrabold">
-                    {r.nilaiAkhir ?? '-'}
-                  </td>
-                  <td className="border border-slate-300 py-1.5 px-2 text-center font-semibold">
-                    {r.status}
-                  </td>
+        {/* TABEL LEGER NILAI (SEMUA ANAK & SEMUA MAPEL TERDAFTAR) */}
+        {recapMode === 'leger' ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse border border-slate-300 text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-slate-900 font-bold">
+                  <th className="border border-slate-300 py-2 px-2 text-center">No</th>
+                  <th className="border border-slate-300 py-2 px-2">NIS</th>
+                  <th className="border border-slate-300 py-2 px-2">NISN</th>
+                  <th className="border border-slate-300 py-2 px-2.5 min-w-[160px]">
+                    Nama Murid
+                  </th>
+                  <th className="border border-slate-300 py-2 px-1.5 text-center">L/P</th>
+                  {legerData.legerSubjects.map((sub) => (
+                    <th
+                      key={sub.id}
+                      className="border border-slate-300 py-2 px-2 text-center min-w-[82px]"
+                      title={`${sub.namaMapel} (KKTP: ${sub.kktp})`}
+                    >
+                      <div className="leading-tight">{sub.namaMapel}</div>
+                      <div className="text-[10px] font-normal text-slate-500 mt-0.5">
+                        ({sub.kodeMapel} • KKTP {sub.kktp})
+                      </div>
+                    </th>
+                  ))}
+                  <th className="border border-slate-300 py-2 px-2 text-center bg-slate-200/70">
+                    Jumlah
+                  </th>
+                  <th className="border border-slate-300 py-2 px-2 text-center bg-indigo-50 text-indigo-950">
+                    Rata-Rata
+                  </th>
+                  <th className="border border-slate-300 py-2 px-2 text-center bg-amber-50 text-amber-950">
+                    Peringkat
+                  </th>
+                  <th className="border border-slate-300 py-2 px-2.5 text-center min-w-[130px]">
+                    Keterangan
+                  </th>
                 </tr>
-              ))}
-              {reportRows.length === 0 && (
-                <tr>
-                  <td
-                    colSpan="11"
-                    className="border border-slate-300 py-8 text-center text-slate-400"
-                  >
-                    Belum ada data rekap untuk filter kelas/mata pelajaran ini.
-                  </td>
+              </thead>
+              <tbody>
+                {legerData.rows.map((r, idx) => (
+                  <tr key={r.studentId} className="hover:bg-slate-50/70">
+                    <td className="border border-slate-300 py-1.5 px-2 text-center">{idx + 1}</td>
+                    <td className="border border-slate-300 py-1.5 px-2">{r.nis}</td>
+                    <td className="border border-slate-300 py-1.5 px-2">{r.nisn}</td>
+                    <td className="border border-slate-300 py-1.5 px-2.5 font-semibold text-slate-900">
+                      {r.namaSiswa}
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-1.5 text-center">{r.lp}</td>
+                    {legerData.legerSubjects.map((sub) => {
+                      const val = r.scoresBySubject[sub.id];
+                      const isBelowKktp =
+                        val !== null && val !== undefined && Number(val) < Number(sub.kktp);
+                      return (
+                        <td
+                          key={sub.id}
+                          className={`border border-slate-300 py-1.5 px-2 text-center font-medium ${
+                            isBelowKktp ? 'text-rose-700 bg-rose-50/60 font-bold' : ''
+                          }`}
+                        >
+                          {val !== null && val !== undefined ? val : '-'}
+                        </td>
+                      );
+                    })}
+                    <td className="border border-slate-300 py-1.5 px-2 text-center font-semibold bg-slate-50">
+                      {r.jumlahNilai ?? '-'}
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2 text-center font-extrabold bg-indigo-50/50 text-indigo-950">
+                      {r.rataRata ?? '-'}
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2 text-center font-extrabold bg-amber-50/50 text-amber-900">
+                      {r.peringkat ?? '-'}
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2.5 text-center font-semibold">
+                      {r.keterangan}
+                    </td>
+                  </tr>
+                ))}
+
+                {legerData.rows.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={9 + legerData.legerSubjects.length}
+                      className="border border-slate-300 py-8 text-center text-slate-400"
+                    >
+                      Belum ada murid yang dipetakan pada kelas ini.
+                    </td>
+                  </tr>
+                )}
+
+                {/* 4 Baris Statistik Akhir Setelah Daftar Siswa */}
+                {legerData.rows.length > 0 && (
+                  <>
+                    <tr className="bg-slate-100 font-bold text-slate-900">
+                      <td
+                        colSpan={5}
+                        className="border border-slate-300 py-2 px-2.5 text-right uppercase"
+                      >
+                        Rata-Rata Nilai
+                      </td>
+                      {legerData.legerSubjects.map((sub) => (
+                        <td
+                          key={sub.id}
+                          className="border border-slate-300 py-2 px-2 text-center"
+                        >
+                          {legerData.footerStats.avgBySubject[sub.id] ?? '-'}
+                        </td>
+                      ))}
+                      <td className="border border-slate-300 py-2 px-2 text-center">
+                        {legerData.footerStats.avgJumlah ?? '-'}
+                      </td>
+                      <td className="border border-slate-300 py-2 px-2 text-center text-indigo-900">
+                        {legerData.footerStats.avgOverall ?? '-'}
+                      </td>
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                    </tr>
+
+                    <tr className="bg-slate-50 font-bold text-slate-900">
+                      <td
+                        colSpan={5}
+                        className="border border-slate-300 py-2 px-2.5 text-right uppercase"
+                      >
+                        Nilai Tertinggi
+                      </td>
+                      {legerData.legerSubjects.map((sub) => (
+                        <td
+                          key={sub.id}
+                          className="border border-slate-300 py-2 px-2 text-center"
+                        >
+                          {legerData.footerStats.maxBySubject[sub.id] ?? '-'}
+                        </td>
+                      ))}
+                      <td className="border border-slate-300 py-2 px-2 text-center">
+                        {legerData.footerStats.maxJumlah ?? '-'}
+                      </td>
+                      <td className="border border-slate-300 py-2 px-2 text-center text-indigo-900">
+                        {legerData.footerStats.maxOverall ?? '-'}
+                      </td>
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                    </tr>
+
+                    <tr className="bg-slate-50 font-bold text-slate-900">
+                      <td
+                        colSpan={5}
+                        className="border border-slate-300 py-2 px-2.5 text-right uppercase"
+                      >
+                        Nilai Terendah
+                      </td>
+                      {legerData.legerSubjects.map((sub) => (
+                        <td
+                          key={sub.id}
+                          className="border border-slate-300 py-2 px-2 text-center"
+                        >
+                          {legerData.footerStats.minBySubject[sub.id] ?? '-'}
+                        </td>
+                      ))}
+                      <td className="border border-slate-300 py-2 px-2 text-center">
+                        {legerData.footerStats.minJumlah ?? '-'}
+                      </td>
+                      <td className="border border-slate-300 py-2 px-2 text-center text-amber-800">
+                        {legerData.footerStats.minOverall ?? '-'}
+                      </td>
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                    </tr>
+
+                    <tr className="bg-emerald-50/80 font-bold text-emerald-950">
+                      <td
+                        colSpan={5}
+                        className="border border-slate-300 py-2 px-2.5 text-right uppercase"
+                      >
+                        Ketuntasan
+                      </td>
+                      {legerData.legerSubjects.map((sub) => (
+                        <td
+                          key={sub.id}
+                          className="border border-slate-300 py-2 px-1.5 text-center text-[11px]"
+                        >
+                          {legerData.footerStats.ketuntasanBySubject[sub.id] ?? '-'}
+                        </td>
+                      ))}
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                      <td className="border border-slate-300 py-2 px-1.5 text-center text-[11px]">
+                        {legerData.footerStats.ketuntasanOverall ?? '-'}
+                      </td>
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                    </tr>
+                  </>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          /* Tabel Rekap Rincian (Mode Berdasarkan Mata Pelajaran / Nama Murid) */
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse border border-slate-300 text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-slate-900 font-bold">
+                  <th className="border border-slate-300 py-2 px-2 text-center">No</th>
+                  <th className="border border-slate-300 py-2 px-2">NIS</th>
+                  <th className="border border-slate-300 py-2 px-2.5">Nama Murid</th>
+                  <th className="border border-slate-300 py-2 px-2">Kelas</th>
+                  <th className="border border-slate-300 py-2 px-2">Mata Pelajaran</th>
+                  <th className="border border-slate-300 py-2 px-2 text-center">KKTP</th>
+                  <th className="border border-slate-300 py-2 px-2 text-center">Rata PH</th>
+                  <th className="border border-slate-300 py-2 px-2 text-center">PTS</th>
+                  <th className="border border-slate-300 py-2 px-2 text-center">PSAS</th>
+                  <th className="border border-slate-300 py-2 px-2 text-center bg-slate-200">
+                    Nilai Akhir
+                  </th>
+                  <th className="border border-slate-300 py-2 px-2 text-center">Keterangan</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {reportRows.map((r, idx) => (
+                  <tr key={r.key}>
+                    <td className="border border-slate-300 py-1.5 px-2 text-center">{idx + 1}</td>
+                    <td className="border border-slate-300 py-1.5 px-2">{r.nis}</td>
+                    <td className="border border-slate-300 py-1.5 px-2.5 font-semibold">
+                      {r.namaSiswa}
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2">{r.namaKelas}</td>
+                    <td className="border border-slate-300 py-1.5 px-2">{r.namaMapel}</td>
+                    <td className="border border-slate-300 py-1.5 px-2 text-center">{r.kktp}</td>
+                    <td className="border border-slate-300 py-1.5 px-2 text-center">
+                      {r.rataPh ?? '-'}
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2 text-center">
+                      {r.pts ?? '-'}
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2 text-center">
+                      {r.psas ?? '-'}
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2 text-center font-extrabold">
+                      {r.nilaiAkhir ?? '-'}
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2 text-center font-semibold">
+                      {r.status}
+                    </td>
+                  </tr>
+                ))}
+                {reportRows.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan="11"
+                      className="border border-slate-300 py-8 text-center text-slate-400"
+                    >
+                      Belum ada data rekap untuk filter kelas/mata pelajaran ini.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         {/* Ringkasan Analisis & Blok Tanda Tangan */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-4 text-xs">
