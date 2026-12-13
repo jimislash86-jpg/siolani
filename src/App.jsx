@@ -334,6 +334,15 @@ function sortStudentsAZ(list = []) {
   );
 }
 
+/**
+ * Membersihkan ID dokumen agar aman untuk Firestore (menghindari karakter '/' yang memecah path)
+ */
+function sanitizeDocId(rawId) {
+  return String(rawId || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
 // ============================================================================
 // KOMPONEN UTAMA APLIKASI SIOLANI
 // ============================================================================
@@ -390,6 +399,7 @@ function SiolaniMain() {
   // State Data Master & Transaksi SIOLANI
   const [schoolData, setSchoolData] = useState(DEFAULT_SCHOOL_DATA);
   const [selectedTahun, setSelectedTahun] = useState(DEFAULT_SCHOOL_DATA.tahunPelajaranAktif);
+  const [hasManualTahunChange, setHasManualTahunChange] = useState(false);
   const [students, setStudents] = useState([]);
   const [classes, setClasses] = useState([]);
   const [subjects, setSubjects] = useState([]);
@@ -519,7 +529,9 @@ function SiolaniMain() {
         if (snap.exists()) {
           const data = { ...DEFAULT_SCHOOL_DATA, ...snap.data() };
           setSchoolData(data);
-          setSelectedTahun((prev) => prev || data.tahunPelajaranAktif);
+          if (!hasManualTahunChange && data.tahunPelajaranAktif) {
+            setSelectedTahun(data.tahunPelajaranAktif);
+          }
         }
       },
       handleSnapshotError
@@ -560,7 +572,25 @@ function SiolaniMain() {
     const unsubStdMap = onSnapshot(
       collection(db, ...basePath, 'studentMappings'),
       (snap) => {
-        setStudentMappings(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        if (snap.empty) {
+          try {
+            const cached = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || '{}');
+            if (Array.isArray(cached.studentMappings) && cached.studentMappings.length > 0) {
+              const sanitized = cached.studentMappings.map((item) => ({
+                ...item,
+                id: sanitizeDocId(`smap_${item.tahunPelajaran}_${item.studentId}`)
+              }));
+              setStudentMappings(sanitized);
+              batchUpsertItems('studentMappings', sanitized);
+              return;
+            }
+          } catch (e) {
+            console.warn('Gagal memulihkan studentMappings lokal:', e);
+          }
+        }
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setStudentMappings(list);
+        syncLocalState({ studentMappings: list });
       },
       handleSnapshotError
     );
@@ -568,7 +598,25 @@ function SiolaniMain() {
     const unsubSubMap = onSnapshot(
       collection(db, ...basePath, 'subjectMappings'),
       (snap) => {
-        setSubjectMappings(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        if (snap.empty) {
+          try {
+            const cached = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || '{}');
+            if (Array.isArray(cached.subjectMappings) && cached.subjectMappings.length > 0) {
+              const sanitized = cached.subjectMappings.map((item) => ({
+                ...item,
+                id: sanitizeDocId(`mmap_${item.tahunPelajaran}_${item.classId}_${item.subjectId}`)
+              }));
+              setSubjectMappings(sanitized);
+              batchUpsertItems('subjectMappings', sanitized);
+              return;
+            }
+          } catch (e) {
+            console.warn('Gagal memulihkan subjectMappings lokal:', e);
+          }
+        }
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setSubjectMappings(list);
+        syncLocalState({ subjectMappings: list });
       },
       handleSnapshotError
     );
@@ -576,7 +624,27 @@ function SiolaniMain() {
     const unsubGrades = onSnapshot(
       collection(db, ...basePath, 'grades'),
       (snap) => {
-        setGrades(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        if (snap.empty) {
+          try {
+            const cached = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || '{}');
+            if (Array.isArray(cached.grades) && cached.grades.length > 0) {
+              const sanitized = cached.grades.map((item) => ({
+                ...item,
+                id: sanitizeDocId(
+                  `grd_${item.tahunPelajaran}_${item.classId}_${item.subjectId}_${item.studentId}`
+                )
+              }));
+              setGrades(sanitized);
+              batchUpsertItems('grades', sanitized);
+              return;
+            }
+          } catch (e) {
+            console.warn('Gagal memulihkan grades lokal:', e);
+          }
+        }
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setGrades(list);
+        syncLocalState({ grades: list });
       },
       handleSnapshotError
     );
@@ -591,7 +659,7 @@ function SiolaniMain() {
       unsubSubMap();
       unsubGrades();
     };
-  }, [fbReady, canUseFirestore, firebaseUser]);
+  }, [fbReady, canUseFirestore, firebaseUser, hasManualTahunChange]);
 
   // Helper Persistensi LocalStorage bila mode offline/lokal atau Firestore diblokir
   const syncLocalState = (patch) => {
@@ -688,11 +756,14 @@ function SiolaniMain() {
   };
 
   const upsertItem = async (colName, itemData, customId = null) => {
-    const id =
+    const rawId =
       customId ||
       itemData.id ||
       `${colName}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const id = sanitizeDocId(rawId);
     const payload = { ...itemData, id };
+
+    applyLocalUpsert(colName, payload, id);
 
     if (canUseFirestore) {
       try {
@@ -706,7 +777,6 @@ function SiolaniMain() {
       }
     }
 
-    applyLocalUpsert(colName, payload, id);
     return payload;
   };
 
@@ -764,10 +834,13 @@ function SiolaniMain() {
   const batchUpsertItems = async (colName, itemsList) => {
     if (!itemsList || itemsList.length === 0) return;
     const prepared = itemsList.map((item, idx) => {
-      const id =
+      const rawId =
         item.id || `${colName}_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+      const id = sanitizeDocId(rawId);
       return { ...item, id };
     });
+
+    applyLocalBatchUpsert(colName, prepared);
 
     if (canUseFirestore) {
       try {
@@ -783,69 +856,24 @@ function SiolaniMain() {
         setFirestoreBlocked(true);
       }
     }
-
-    applyLocalBatchUpsert(colName, prepared);
-  };
-
-  const applyLocalDelete = (colName, id) => {
-    const filterFn = (prev) => prev.filter((x) => x.id !== id);
-    if (colName === 'students') {
-      setStudents((p) => {
-        const n = filterFn(p);
-        syncLocalState({ students: n });
-        return n;
-      });
-    } else if (colName === 'classes') {
-      setClasses((p) => {
-        const n = filterFn(p);
-        syncLocalState({ classes: n });
-        return n;
-      });
-    } else if (colName === 'subjects') {
-      setSubjects((p) => {
-        const n = filterFn(p);
-        syncLocalState({ subjects: n });
-        return n;
-      });
-    } else if (colName === 'accounts') {
-      setAccounts((p) => {
-        const n = filterFn(p);
-        syncLocalState({ accounts: n });
-        return n;
-      });
-    } else if (colName === 'studentMappings') {
-      setStudentMappings((p) => {
-        const n = filterFn(p);
-        syncLocalState({ studentMappings: n });
-        return n;
-      });
-    } else if (colName === 'subjectMappings') {
-      setSubjectMappings((p) => {
-        const n = filterFn(p);
-        syncLocalState({ subjectMappings: n });
-        return n;
-      });
-    } else if (colName === 'grades') {
-      setGrades((p) => {
-        const n = filterFn(p);
-        syncLocalState({ grades: n });
-        return n;
-      });
-    }
   };
 
   const deleteItem = async (colName, id) => {
+    const safeId = sanitizeDocId(id);
+    applyLocalDelete(colName, id);
+    if (safeId !== id) {
+      applyLocalDelete(colName, safeId);
+    }
+
     if (canUseFirestore) {
       try {
-        await deleteDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', colName, id));
+        await deleteDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', colName, safeId));
         return;
       } catch (err) {
         console.warn(`Gagal menghapus di Firestore (${colName}), beralih ke lokal:`, err);
         setFirestoreBlocked(true);
       }
     }
-
-    applyLocalDelete(colName, id);
   };
 
   // Inisialisasi Data Contoh Sekolah Lengkap (1-Klik)
@@ -1447,7 +1475,10 @@ function SiolaniMain() {
               <Calendar size={15} className="text-indigo-600 shrink-0" />
               <select
                 value={selectedTahun}
-                onChange={(e) => setSelectedTahun(e.target.value)}
+                onChange={(e) => {
+                  setHasManualTahunChange(true);
+                  setSelectedTahun(e.target.value);
+                }}
                 className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none"
                 title="Tahun Pelajaran Aktif"
               >
@@ -2724,7 +2755,7 @@ function AdminStudentMappingModule({
     }
 
     const items = selectedStudentIds.map((studentId) => ({
-      id: `smap_${selectedTahun}_${studentId}`,
+      id: sanitizeDocId(`smap_${selectedTahun}_${studentId}`),
       tahunPelajaran: selectedTahun,
       studentId,
       classId: targetClassId
@@ -2881,7 +2912,7 @@ function AdminSubjectMappingModule({
       showToast('Pilih Kelas, Mata Pelajaran, dan Guru Pengampu.', 'error');
       return;
     }
-    const id = `mmap_${selectedTahun}_${classId}_${subjectId}`;
+    const id = sanitizeDocId(`mmap_${selectedTahun}_${classId}_${subjectId}`);
     await onUpsert(
       {
         tahunPelajaran: selectedTahun,
@@ -3183,7 +3214,7 @@ function TeacherGradeEntryModule({
           const entry = draftGrades[std.id] || {};
           batchList.push({
             ...entry,
-            id: `grd_${selectedTahun}_${selectedClassId}_${selectedSubjectId}_${std.id}`,
+            id: sanitizeDocId(`grd_${selectedTahun}_${selectedClassId}_${selectedSubjectId}_${std.id}`),
             tahunPelajaran: selectedTahun,
             classId: selectedClassId,
             subjectId: selectedSubjectId,
@@ -3195,7 +3226,7 @@ function TeacherGradeEntryModule({
           const entry = draftGrades[sub.id] || {};
           batchList.push({
             ...entry,
-            id: `grd_${selectedTahun}_${selectedClassId}_${sub.id}_${selectedStudentId}`,
+            id: sanitizeDocId(`grd_${selectedTahun}_${selectedClassId}_${sub.id}_${selectedStudentId}`),
             tahunPelajaran: selectedTahun,
             classId: selectedClassId,
             subjectId: sub.id,
