@@ -138,7 +138,7 @@ function calculateGradeMetrics(gradeObj = {}, weights = { bobotPh: 50, bobotPts:
 
   const rataPh =
     phValues.length > 0
-      ? Number((phValues.reduce((acc, val) => acc + val, 0) / phValues.length).toFixed(2))
+      ? Number((phValues.reduce((acc, val) => acc + val, 0) / phValues.length).toFixed(1))
       : null;
 
   const hasPts =
@@ -176,7 +176,7 @@ function calculateGradeMetrics(gradeObj = {}, weights = { bobotPh: 50, bobotPts:
   }
 
   const nilaiAkhir =
-    activeWeight > 0 ? Number((weightedSum / activeWeight).toFixed(2)) : null;
+    activeWeight > 0 ? Math.round(weightedSum / activeWeight) : null;
 
   return {
     rataPh,
@@ -185,6 +185,15 @@ function calculateGradeMetrics(gradeObj = {}, weights = { bobotPh: 50, bobotPts:
     nilaiAkhir,
     jumlahPhTerisi: phValues.length
   };
+}
+
+/**
+ * Memformat nilai rata-rata menjadi tepat 1 angka di belakang koma
+ */
+function formatOneDecimal(val) {
+  if (val === null || val === undefined || val === '' || val === '-') return '-';
+  const num = Number(val);
+  return Number.isNaN(num) ? '-' : num.toFixed(1);
 }
 
 /**
@@ -299,7 +308,7 @@ function exportReportToExcel({ title, subtitle, schoolData, rows, weights }) {
               <td>${r.ph8 ?? ''}</td>
               <td>${r.ph9 ?? ''}</td>
               <td>${r.ph10 ?? ''}</td>
-              <td>${r.rataPh ?? '-'}</td>
+              <td>${formatOneDecimal(r.rataPh)}</td>
               <td>${r.pts ?? ''}</td>
               <td>${r.psas ?? ''}</td>
               <td style="font-weight:bold;">${r.nilaiAkhir ?? '-'}</td>
@@ -382,11 +391,11 @@ function exportLegerToExcel({ title, subtitle, schoolData, legerSubjects, legerR
               ${legerSubjects
                 .map((s) => {
                   const val = r.scoresBySubject[s.id];
-                  return `<td style="text-align:center;">${val !== null && val !== undefined ? val : '-'}</td>`;
+                  return `<td style="text-align:center;">${val !== null && val !== undefined ? Math.round(Number(val)) : '-'}</td>`;
                 })
                 .join('')}
               <td style="text-align:center;font-weight:bold;">${r.jumlahNilai ?? '-'}</td>
-              <td style="text-align:center;font-weight:bold;">${r.rataRata ?? '-'}</td>
+              <td style="text-align:center;font-weight:bold;">${formatOneDecimal(r.rataRata)}</td>
               <td style="text-align:center;font-weight:bold;">${r.peringkat ?? '-'}</td>
               <td>${r.keterangan}</td>
             </tr>
@@ -398,11 +407,11 @@ function exportLegerToExcel({ title, subtitle, schoolData, legerSubjects, legerR
             ${legerSubjects
               .map(
                 (s) =>
-                  `<td style="text-align:center;">${footerStats.avgBySubject[s.id] ?? '-'}</td>`
+                  `<td style="text-align:center;">${formatOneDecimal(footerStats.avgBySubject[s.id])}</td>`
               )
               .join('')}
-            <td style="text-align:center;">${footerStats.avgJumlah ?? '-'}</td>
-            <td style="text-align:center;">${footerStats.avgOverall ?? '-'}</td>
+            <td style="text-align:center;">${formatOneDecimal(footerStats.avgJumlah)}</td>
+            <td style="text-align:center;">${formatOneDecimal(footerStats.avgOverall)}</td>
             <td></td>
             <td></td>
           </tr>
@@ -415,7 +424,7 @@ function exportLegerToExcel({ title, subtitle, schoolData, legerSubjects, legerR
               )
               .join('')}
             <td style="text-align:center;">${footerStats.maxJumlah ?? '-'}</td>
-            <td style="text-align:center;">${footerStats.maxOverall ?? '-'}</td>
+            <td style="text-align:center;">${formatOneDecimal(footerStats.maxOverall)}</td>
             <td></td>
             <td></td>
           </tr>
@@ -428,7 +437,7 @@ function exportLegerToExcel({ title, subtitle, schoolData, legerSubjects, legerR
               )
               .join('')}
             <td style="text-align:center;">${footerStats.minJumlah ?? '-'}</td>
-            <td style="text-align:center;">${footerStats.minOverall ?? '-'}</td>
+            <td style="text-align:center;">${formatOneDecimal(footerStats.minOverall)}</td>
             <td></td>
             <td></td>
           </tr>
@@ -3956,7 +3965,7 @@ function TeacherGradeEntryModule({
                           </td>
                         ))}
                         <td className="py-2 px-2 text-center font-bold bg-indigo-50/70 text-indigo-800">
-                          {metrics.rataPh ?? '-'}
+                          {formatOneDecimal(metrics.rataPh)}
                         </td>
                         <td className="py-1.5 px-1 text-center">
                           <input
@@ -4030,7 +4039,7 @@ function TeacherGradeEntryModule({
                           </td>
                         ))}
                         <td className="py-2 px-2 text-center font-bold bg-indigo-50/70 text-indigo-800">
-                          {metrics.rataPh ?? '-'}
+                          {formatOneDecimal(metrics.rataPh)}
                         </td>
                         <td className="py-1.5 px-1 text-center">
                           <input
@@ -4267,8 +4276,8 @@ function RecapAndAnalysisModule({
         }
       });
 
-      const jumlahNilai = countScored > 0 ? Number(sumScore.toFixed(2)) : null;
-      const rataRata = countScored > 0 ? Number((sumScore / countScored).toFixed(2)) : null;
+      const jumlahNilai = countScored > 0 ? Math.round(sumScore) : null;
+      const rataRata = countScored > 0 ? Number((sumScore / countScored).toFixed(1)) : null;
 
       let keterangan = 'Belum Dinilai';
       if (countScored > 0) {
@@ -4343,9 +4352,9 @@ function RecapAndAnalysisModule({
 
       if (validScores.length > 0) {
         const sum = validScores.reduce((acc, v) => acc + v, 0);
-        avgBySubject[sub.id] = Number((sum / validScores.length).toFixed(2));
-        maxBySubject[sub.id] = Math.max(...validScores);
-        minBySubject[sub.id] = Math.min(...validScores);
+        avgBySubject[sub.id] = Number((sum / validScores.length).toFixed(1));
+        maxBySubject[sub.id] = Math.round(Math.max(...validScores));
+        minBySubject[sub.id] = Math.round(Math.min(...validScores));
         const tuntasCount = validScores.filter((v) => v >= sub.kktp).length;
         const pct = Math.round((tuntasCount / validScores.length) * 100);
         ketuntasanBySubject[sub.id] = `${tuntasCount}/${validScores.length} (${pct}%)`;
@@ -4366,17 +4375,17 @@ function RecapAndAnalysisModule({
 
     const avgOverall =
       validOveralls.length > 0
-        ? Number((validOveralls.reduce((a, b) => a + b, 0) / validOveralls.length).toFixed(2))
+        ? Number((validOveralls.reduce((a, b) => a + b, 0) / validOveralls.length).toFixed(1))
         : '-';
     const maxOverall = validOveralls.length > 0 ? Math.max(...validOveralls) : '-';
     const minOverall = validOveralls.length > 0 ? Math.min(...validOveralls) : '-';
 
     const avgJumlah =
       validJumlahs.length > 0
-        ? Number((validJumlahs.reduce((a, b) => a + b, 0) / validJumlahs.length).toFixed(2))
+        ? Number((validJumlahs.reduce((a, b) => a + b, 0) / validJumlahs.length).toFixed(1))
         : '-';
-    const maxJumlah = validJumlahs.length > 0 ? Math.max(...validJumlahs) : '-';
-    const minJumlah = validJumlahs.length > 0 ? Math.min(...validJumlahs) : '-';
+    const maxJumlah = validJumlahs.length > 0 ? Math.round(Math.max(...validJumlahs)) : '-';
+    const minJumlah = validJumlahs.length > 0 ? Math.round(Math.min(...validJumlahs)) : '-';
 
     const scoredStudentsCount = rowsWithRank.filter((r) => r.hasAnyScore).length;
     const allTuntasStudentsCount = rowsWithRank.filter((r) => r.isAllTuntas).length;
@@ -4535,7 +4544,7 @@ function RecapAndAnalysisModule({
     const scored = reportRows.filter((r) => r.nilaiAkhir !== null);
     const total = scored.length;
     const sum = scored.reduce((acc, r) => acc + r.nilaiAkhir, 0);
-    const avg = total > 0 ? Number((sum / total).toFixed(2)) : 0;
+    const avg = total > 0 ? Number((sum / total).toFixed(1)) : 0;
     const max = total > 0 ? Math.max(...scored.map((r) => r.nilaiAkhir)) : 0;
     const min = total > 0 ? Math.min(...scored.map((r) => r.nilaiAkhir)) : 0;
     const tuntasCount = scored.filter((r) => r.status === 'Tuntas').length;
@@ -4737,7 +4746,9 @@ function RecapAndAnalysisModule({
           <div className="text-xs text-slate-500 font-medium">
             {recapMode === 'leger' ? 'Rata-Rata Nilai Kelas' : 'Rata-Rata Nilai Akhir'}
           </div>
-          <div className="text-2xl font-extrabold text-indigo-600 mt-1">{analytics.avg}</div>
+          <div className="text-2xl font-extrabold text-indigo-600 mt-1">
+            {formatOneDecimal(analytics.avg)}
+          </div>
           <div className="text-[11px] text-slate-400 mt-1">
             {recapMode === 'leger'
               ? `Dari ${analytics.total} murid bernilai`
@@ -4759,13 +4770,17 @@ function RecapAndAnalysisModule({
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
           <div className="text-xs text-slate-500 font-medium">Nilai Tertinggi</div>
-          <div className="text-2xl font-extrabold text-slate-900 mt-1">{analytics.max}</div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1">
+            {recapMode === 'leger' ? formatOneDecimal(analytics.max) : analytics.max}
+          </div>
           <div className="text-[11px] text-slate-400 mt-1">Capaian maksimal</div>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
           <div className="text-xs text-slate-500 font-medium">Nilai Terendah</div>
-          <div className="text-2xl font-extrabold text-amber-600 mt-1">{analytics.min}</div>
+          <div className="text-2xl font-extrabold text-amber-600 mt-1">
+            {recapMode === 'leger' ? formatOneDecimal(analytics.min) : analytics.min}
+          </div>
           <div className="text-[11px] text-slate-400 mt-1">Perlu perhatian khusus</div>
         </div>
       </div>
@@ -4933,7 +4948,7 @@ function RecapAndAnalysisModule({
                             isBelowKktp ? 'text-rose-700 bg-rose-50/60 font-bold' : ''
                           }`}
                         >
-                          {val !== null && val !== undefined ? val : '-'}
+                          {val !== null && val !== undefined ? Math.round(Number(val)) : '-'}
                         </td>
                       );
                     })}
@@ -4941,7 +4956,7 @@ function RecapAndAnalysisModule({
                       {r.jumlahNilai ?? '-'}
                     </td>
                     <td className="border border-slate-300 py-1.5 px-2 text-center font-extrabold bg-indigo-50/50 text-indigo-950">
-                      {r.rataRata ?? '-'}
+                      {formatOneDecimal(r.rataRata)}
                     </td>
                     <td className="border border-slate-300 py-1.5 px-2 text-center font-extrabold bg-amber-50/50 text-amber-900">
                       {r.peringkat ?? '-'}
@@ -4978,14 +4993,64 @@ function RecapAndAnalysisModule({
                           key={sub.id}
                           className="border border-slate-300 py-2 px-2 text-center"
                         >
-                          {legerData.footerStats.avgBySubject[sub.id] ?? '-'}
+                          {formatOneDecimal(legerData.footerStats.avgBySubject[sub.id])}
                         </td>
                       ))}
                       <td className="border border-slate-300 py-2 px-2 text-center">
-                        {legerData.footerStats.avgJumlah ?? '-'}
+                        {formatOneDecimal(legerData.footerStats.avgJumlah)}
                       </td>
                       <td className="border border-slate-300 py-2 px-2 text-center text-indigo-900">
-                        {legerData.footerStats.avgOverall ?? '-'}
+                        {formatOneDecimal(legerData.footerStats.avgOverall)}
+                      </td>
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                    </tr>
+
+                    <tr className="bg-slate-50 font-bold text-slate-900">
+                      <td
+                        colSpan={5}
+                        className="border border-slate-300 py-2 px-2.5 text-right uppercase"
+                      >
+                        Nilai Tertinggi
+                      </td>
+                      {legerData.legerSubjects.map((sub) => (
+                        <td
+                          key={sub.id}
+                          className="border border-slate-300 py-2 px-2 text-center"
+                        >
+                          {legerData.footerStats.maxBySubject[sub.id] ?? '-'}
+                        </td>
+                      ))}
+                      <td className="border border-slate-300 py-2 px-2 text-center">
+                        {legerData.footerStats.maxJumlah ?? '-'}
+                      </td>
+                      <td className="border border-slate-300 py-2 px-2 text-center text-indigo-900">
+                        {formatOneDecimal(legerData.footerStats.maxOverall)}
+                      </td>
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                      <td className="border border-slate-300 py-2 px-2 text-center">-</td>
+                    </tr>
+
+                    <tr className="bg-slate-50 font-bold text-slate-900">
+                      <td
+                        colSpan={5}
+                        className="border border-slate-300 py-2 px-2.5 text-right uppercase"
+                      >
+                        Nilai Terendah
+                      </td>
+                      {legerData.legerSubjects.map((sub) => (
+                        <td
+                          key={sub.id}
+                          className="border border-slate-300 py-2 px-2 text-center"
+                        >
+                          {legerData.footerStats.minBySubject[sub.id] ?? '-'}
+                        </td>
+                      ))}
+                      <td className="border border-slate-300 py-2 px-2 text-center">
+                        {legerData.footerStats.minJumlah ?? '-'}
+                      </td>
+                      <td className="border border-slate-300 py-2 px-2 text-center text-amber-800">
+                        {formatOneDecimal(legerData.footerStats.minOverall)}
                       </td>
                       <td className="border border-slate-300 py-2 px-2 text-center">-</td>
                       <td className="border border-slate-300 py-2 px-2 text-center">-</td>
@@ -5101,7 +5166,7 @@ function RecapAndAnalysisModule({
                     <td className="border border-slate-300 py-1.5 px-2">{r.namaMapel}</td>
                     <td className="border border-slate-300 py-1.5 px-2 text-center">{r.kktp}</td>
                     <td className="border border-slate-300 py-1.5 px-2 text-center">
-                      {r.rataPh ?? '-'}
+                      {formatOneDecimal(r.rataPh)}
                     </td>
                     <td className="border border-slate-300 py-1.5 px-2 text-center">
                       {r.pts ?? '-'}
@@ -5136,9 +5201,11 @@ function RecapAndAnalysisModule({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-4 text-xs">
           <div className="border border-slate-300 rounded-xl p-3.5 space-y-1">
             <div className="font-bold text-slate-900">Ringkasan Analisis Capaian:</div>
-            <div>• Rata-Rata Nilai Akhir: {analytics.avg}</div>
+            <div>• Rata-Rata Nilai Akhir: {formatOneDecimal(analytics.avg)}</div>
             <div>
-              • Nilai Tertinggi: {analytics.max} | Nilai Terendah: {analytics.min}
+              • Nilai Tertinggi:{' '}
+              {recapMode === 'leger' ? formatOneDecimal(analytics.max) : analytics.max} | Nilai
+              Terendah: {recapMode === 'leger' ? formatOneDecimal(analytics.min) : analytics.min}
             </div>
             <div>
               • Ketuntasan Klasikal: {analytics.tuntasCount} dari {analytics.total} siswa (
