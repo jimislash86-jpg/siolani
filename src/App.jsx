@@ -3071,12 +3071,16 @@ function AdminSubjectMappingModule({
   subjectMappings,
   onUpsert,
   onDelete,
-  showToast
+  showToast,
+  setConfirmModal
 }) {
   const [classId, setClassId] = useState('');
   const [subjectId, setSubjectId] = useState('');
   const [kktp, setKktp] = useState(75);
   const [teacherId, setTeacherId] = useState('');
+  const [editingId, setEditingId] = useState(null);
+  const [filterClassId, setFilterClassId] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const teachers = useMemo(
     () =>
@@ -3085,71 +3089,169 @@ function AdminSubjectMappingModule({
   );
 
   useEffect(() => {
-    if (classes.length > 0 && !classId) setClassId(classes[0].id);
-    if (subjects.length > 0 && !subjectId) setSubjectId(subjects[0].id);
-    if (teachers.length > 0 && !teacherId) setTeacherId(teachers[0].id);
-  }, [classes, subjects, teachers, classId, subjectId, teacherId]);
+    if (!editingId) {
+      if (classes.length > 0 && !classId) setClassId(classes[0].id);
+      if (subjects.length > 0 && !subjectId) setSubjectId(subjects[0].id);
+      if (teachers.length > 0 && !teacherId) setTeacherId(teachers[0].id);
+    }
+  }, [classes, subjects, teachers, classId, subjectId, teacherId, editingId]);
 
-  const handleAddMapping = async (e) => {
+  const resetForm = () => {
+    setEditingId(null);
+    setKktp(75);
+    if (classes.length > 0) setClassId(classes[0].id);
+    if (subjects.length > 0) setSubjectId(subjects[0].id);
+    if (teachers.length > 0) setTeacherId(teachers[0].id);
+  };
+
+  const handleEditMapping = (mappingItem) => {
+    setEditingId(mappingItem.id);
+    setClassId(mappingItem.classId || '');
+    setSubjectId(mappingItem.subjectId || '');
+    setKktp(mappingItem.kktp ?? 75);
+    setTeacherId(mappingItem.teacherId || '');
+  };
+
+  const handleSubmitMapping = async (e) => {
     e.preventDefault();
     if (!classId || !subjectId || !teacherId) {
       showToast('Pilih Kelas, Mata Pelajaran, dan Guru Pengampu.', 'error');
       return;
     }
-    const id = sanitizeDocId(`mmap_${selectedTahun}_${classId}_${subjectId}`);
+
+    const numericKktp = Number(kktp);
+    if (Number.isNaN(numericKktp) || numericKktp < 0 || numericKktp > 100) {
+      showToast('Nilai KKTP harus berada di antara 0 sampai 100.', 'error');
+      return;
+    }
+
+    const targetId = sanitizeDocId(`mmap_${selectedTahun}_${classId}_${subjectId}`);
+
+    // Jika sedang mengedit dan kelas/mapel diubah sehingga ID berubah, hapus dokumen lama agar tidak ganda
+    if (editingId && editingId !== targetId) {
+      await onDelete(editingId);
+    }
+
     await onUpsert(
       {
         tahunPelajaran: selectedTahun,
         classId,
         subjectId,
-        kktp: Number(kktp || 75),
+        kktp: numericKktp,
         teacherId
       },
-      id
+      targetId
     );
-    showToast('Mapping Mata Pelajaran, KKTP & Guru berhasil disimpan!');
+
+    showToast(
+      editingId
+        ? 'Mapping Mata Pelajaran, KKTP & Guru berhasil diperbarui!'
+        : 'Mapping Mata Pelajaran, KKTP & Guru berhasil ditambahkan!'
+    );
+    resetForm();
   };
 
-  const yearMappings = subjectMappings.filter((m) => m.tahunPelajaran === selectedTahun);
+  const handleDeleteMapping = (mappingItem, className, subjectName) => {
+    const executeDelete = async () => {
+      await onDelete(mappingItem.id);
+      if (editingId === mappingItem.id) {
+        resetForm();
+      }
+      showToast('Mapping mata pelajaran dihapus.');
+    };
+
+    if (setConfirmModal) {
+      setConfirmModal({
+        title: 'Hapus Mapping Mata Pelajaran',
+        message: `Yakin ingin menghapus mapping "${subjectName}" pada kelas "${className}"?`,
+        onConfirm: executeDelete
+      });
+    } else {
+      executeDelete();
+    }
+  };
+
+  const yearMappings = useMemo(() => {
+    return subjectMappings
+      .filter((m) => m.tahunPelajaran === selectedTahun)
+      .filter((m) => (filterClassId === 'ALL' ? true : m.classId === filterClassId))
+      .filter((m) => {
+        if (!searchQuery.trim()) return true;
+        const q = searchQuery.toLowerCase();
+        const cls = classes.find((c) => c.id === m.classId);
+        const sub = subjects.find((s) => s.id === m.subjectId);
+        const tch = accounts.find((a) => a.id === m.teacherId);
+        return (
+          (cls?.namaKelas || '').toLowerCase().includes(q) ||
+          (sub?.namaMapel || '').toLowerCase().includes(q) ||
+          (sub?.kodeMapel || '').toLowerCase().includes(q) ||
+          (tch?.nama || '').toLowerCase().includes(q)
+        );
+      });
+  }, [subjectMappings, selectedTahun, filterClassId, searchQuery, classes, subjects, accounts]);
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-        <h2 className="text-lg font-bold text-slate-900 mb-1">
-          Mapping Mata Pelajaran, Kelas, KKTP & Guru
-        </h2>
+      {/* Form Create & Update Mapping */}
+      <div
+        className={`bg-white rounded-2xl border p-6 shadow-sm transition ${
+          editingId ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-slate-200'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+          <h2 className="text-lg font-bold text-slate-900">
+            {editingId
+              ? 'Edit Mapping Mata Pelajaran, Kelas, KKTP & Guru'
+              : 'Mapping Mata Pelajaran, Kelas, KKTP & Guru'}
+          </h2>
+          {editingId && (
+            <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold">
+              Mode Edit Aktif
+            </span>
+          )}
+        </div>
         <p className="text-xs text-slate-500 mb-4">
-          Tahun Pelajaran: <strong>{selectedTahun}</strong> • Tetapkan mata pelajaran per kelas,
-          batas ketuntasan (KKTP), dan guru pengampu.
+          Tahun Pelajaran: <strong>{selectedTahun}</strong> • Kelola pemetaan mata pelajaran per
+          kelas, batas ketuntasan (KKTP), dan guru pengampu (Create, Read, Update, Delete).
         </p>
 
-        <form onSubmit={handleAddMapping} className="grid grid-cols-1 sm:grid-cols-5 gap-3">
-          <select
-            value={classId}
-            onChange={(e) => setClassId(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-          >
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.namaKelas}
-              </option>
-            ))}
-          </select>
+        <form onSubmit={handleSubmitMapping} className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Kelas</label>
+            <select
+              value={classId}
+              onChange={(e) => setClassId(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+            >
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.namaKelas}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <select
-            value={subjectId}
-            onChange={(e) => setSubjectId(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-          >
-            {subjects.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.namaMapel} ({s.kodeMapel})
-              </option>
-            ))}
-          </select>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              Mata Pelajaran
+            </label>
+            <select
+              value={subjectId}
+              onChange={(e) => setSubjectId(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+            >
+              {subjects.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.namaMapel} ({s.kodeMapel})
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-semibold text-slate-600 shrink-0">KKTP:</label>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              KKTP (0–100)
+            </label>
             <input
               type="number"
               min="0"
@@ -3160,81 +3262,161 @@ function AdminSubjectMappingModule({
             />
           </div>
 
-          <select
-            value={teacherId}
-            onChange={(e) => setTeacherId(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-          >
-            {teachers.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.nama} ({t.role})
-              </option>
-            ))}
-          </select>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              Guru Pengampu
+            </label>
+            <select
+              value={teacherId}
+              onChange={(e) => setTeacherId(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+            >
+              {teachers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.nama} ({t.role})
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
-          >
-            Simpan Mapping
-          </button>
+          <div className="flex items-end gap-2">
+            <button
+              type="submit"
+              className="flex-1 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 h-[38px]"
+            >
+              {editingId ? <Save size={15} /> : <Plus size={15} />}
+              <span>{editingId ? 'Update Mapping' : 'Simpan Mapping'}</span>
+            </button>
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                title="Batal Edit"
+                className="px-3 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-600 h-[38px]"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
         </form>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm overflow-x-auto">
-        <table className="w-full text-left border-collapse text-sm">
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600 uppercase">
-              <th className="py-3 px-3">No</th>
-              <th className="py-3 px-3">Kelas</th>
-              <th className="py-3 px-3">Mata Pelajaran</th>
-              <th className="py-3 px-3">KKTP</th>
-              <th className="py-3 px-3">Guru Pengampu</th>
-              <th className="py-3 px-3 text-right">Aksi</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {yearMappings.map((m, idx) => {
-              const cls = classes.find((c) => c.id === m.classId);
-              const sub = subjects.find((s) => s.id === m.subjectId);
-              const tch = accounts.find((a) => a.id === m.teacherId);
-              return (
-                <tr key={m.id} className="hover:bg-slate-50">
-                  <td className="py-2.5 px-3 text-slate-500">{idx + 1}</td>
-                  <td className="py-2.5 px-3 font-semibold">{cls?.namaKelas || '-'}</td>
-                  <td className="py-2.5 px-3 font-medium text-indigo-700">
-                    {sub?.namaMapel || '-'}
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <span className="px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 font-bold text-xs">
-                      {m.kktp}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3">{tch?.nama || '-'}</td>
-                  <td className="py-2.5 px-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onDelete(m.id);
-                        showToast('Mapping dihapus.');
-                      }}
-                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+      {/* Tabel Read, Filter, Update & Delete Mapping */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs font-semibold text-slate-600">
+            Total Mapping Terdaftar ({selectedTahun}): <strong>{yearMappings.length}</strong>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <select
+              value={filterClassId}
+              onChange={(e) => setFilterClassId(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+            >
+              <option value="ALL">Semua Kelas</option>
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.namaKelas}
+                </option>
+              ))}
+            </select>
+
+            <div className="relative flex-1 sm:w-60">
+              <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari mapel / guru / kelas..."
+                className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-300 text-xs"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600 uppercase">
+                <th className="py-3 px-3">No</th>
+                <th className="py-3 px-3">Kelas</th>
+                <th className="py-3 px-3">Mata Pelajaran</th>
+                <th className="py-3 px-3">KKTP</th>
+                <th className="py-3 px-3">Guru Pengampu</th>
+                <th className="py-3 px-3 text-right">Aksi (Edit / Hapus)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {yearMappings.map((m, idx) => {
+                const cls = classes.find((c) => c.id === m.classId);
+                const sub = subjects.find((s) => s.id === m.subjectId);
+                const tch = accounts.find((a) => a.id === m.teacherId);
+                const isBeingEdited = editingId === m.id;
+                return (
+                  <tr
+                    key={m.id}
+                    className={isBeingEdited ? 'bg-indigo-50/70' : 'hover:bg-slate-50'}
+                  >
+                    <td className="py-2.5 px-3 text-slate-500">{idx + 1}</td>
+                    <td className="py-2.5 px-3 font-semibold">{cls?.namaKelas || '-'}</td>
+                    <td className="py-2.5 px-3 font-medium text-indigo-700">
+                      {sub?.namaMapel || '-'}
+                      {sub?.kodeMapel ? (
+                        <span className="ml-1.5 text-xs text-slate-400">({sub.kodeMapel})</span>
+                      ) : null}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span className="px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 font-bold text-xs">
+                        {m.kktp}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="font-medium text-slate-900">{tch?.nama || '-'}</div>
+                      {tch?.role && (
+                        <div className="text-[11px] text-slate-500">{tch.role}</div>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-right space-x-1">
+                      <button
+                        type="button"
+                        onClick={() => handleEditMapping(m)}
+                        title="Edit Mapping"
+                        className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 inline-flex items-center gap-1 text-xs font-semibold"
+                      >
+                        <Edit3 size={15} />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleDeleteMapping(
+                            m,
+                            cls?.namaKelas || '-',
+                            sub?.namaMapel || '-'
+                          )
+                        }
+                        title="Hapus Mapping"
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1 text-xs font-semibold"
+                      >
+                        <Trash2 size={15} />
+                        <span>Hapus</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {yearMappings.length === 0 && (
+                <tr>
+                  <td colSpan="6" className="py-8 text-center text-xs text-slate-400">
+                    Belum ada data mapping mata pelajaran untuk filter / tahun pelajaran{' '}
+                    {selectedTahun}.
                   </td>
                 </tr>
-              );
-            })}
-            {yearMappings.length === 0 && (
-              <tr>
-                <td colSpan="6" className="py-8 text-center text-xs text-slate-400">
-                  Belum ada mapping mata pelajaran untuk tahun pelajaran {selectedTahun}.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
